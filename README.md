@@ -1,6 +1,6 @@
 # Recurr
 
-**Record your keystrokes once. Repeat them with a single click.**
+**Record your keystrokes. Repeat them with a click.**
 
 Recurr is a desktop macro app that captures a sequence of keyboard input and replays it on demand, so you can stop retyping the same things over and over. It pairs an Electron + React interface with a C++ layer that handles low-level keyboard input.
 
@@ -9,6 +9,9 @@ Recurr is a desktop macro app that captures a sequence of keyboard input and rep
 <!-- Add a screenshot or GIF here once you have one:
 ![Recurr screenshot](resources/screenshot.png)
 -->
+
+<img width="768" height="460" alt="image" src="https://github.com/user-attachments/assets/832a06f9-fcf5-40a4-91a9-f0bca9c61360" />
+
 
 ## What it does
 
