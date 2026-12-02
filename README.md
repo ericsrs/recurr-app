@@ -10,7 +10,8 @@ Recurr is a desktop macro app that captures a sequence of keyboard input and rep
 ![Recurr screenshot](resources/screenshot.png)
 -->
 
-<img width="768" height="460" alt="image" src="https://github.com/user-attachments/assets/832a06f9-fcf5-40a4-91a9-f0bca9c61360" />
+<img width="773" height="489" alt="image" src="https://github.com/user-attachments/assets/511bfca2-2a88-4ca4-a63c-b67bfaa2a0eb" />
+
 
 
 ## What it does
