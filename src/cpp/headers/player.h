@@ -7,6 +7,7 @@
 #include <string>
 #include <iostream>
 #include <fstream>
+#include <atomic>
 
 #include "../headers/json.hpp"   /* nhlomann */
 #include "../headers/keyEvent.h" /* keyEvent */
@@ -27,7 +28,9 @@ public:
     static Player& instance();
 
     void load(const std::string& macroPath);
-    void play();
+    void play(DWORD delayMs, int runs);
+    void cancel();
+    bool tryBegin();
 
 private:
     Player() = default;
@@ -39,6 +42,10 @@ private:
     void sendKey(DWORD vkCode, bool keyDown);
     void sendMouse(const KeyEvent& e);   
     static bool isMouseEvent(DWORD vkCode);  
+    bool sleepCancellable(DWORD ms);
+
+    std::atomic<bool> playing{false}; // flag if a macro is currently playing
+    std::atomic<bool> cancelRequested{false}; // flag to cancel a macro
 
     std::vector<KeyEvent> events;
 };

@@ -14,6 +14,7 @@ export default function MacrosPage({ }) {
   const [selectedMacro, setSelectedMacro]  = useState(null)
   const [recording,     setRecordingState] = useState(false)
   const [searchQuery,   setSearchQuery]    = useState('')
+  const [playing,       setPlaying]        = useState(false)
 
   // Windows vk codes to readable word
   const vkMap = {
@@ -47,12 +48,18 @@ export default function MacrosPage({ }) {
   }
 
 
-  const handleDeleteMacro = (id) => {
+  const handleDeleteMacro = async (id) => {
     if (id == null) return
 
     console.log("Deleting MacroID: ", id)
 
-    window.api.deleteMacro(id)
+    const result = await window.api.deleteMacro(id)
+
+      if (!result.deleted) {
+        console.log(result.message)
+        return
+      }
+
     setSelectedId(null)
     setSelectedMacro(null)
   }
@@ -102,10 +109,19 @@ export default function MacrosPage({ }) {
     })
   }, [])
 
+  // 
+  useEffect(() => {
+    const offStarted = window.api.onPlaybackStarted(() => setPlaying(true))
+    const offDone    = window.api.onPlaybackDone(()    => setPlaying(false))
+    return () => { offStarted(); offDone() }
+  }, [])
+
   // for searching & filtering
   const visibleMacros = macros.filter(m =>
     m.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
   )
+
+  const selected = macros.find(macro => macro.id === selectedId)
 
   return (
     <div className="mp-page">
@@ -165,15 +181,30 @@ export default function MacrosPage({ }) {
           <div className="mp-topbar-left">
           </div>
 
-          <div className="mp-actions-row">
-            <button className="mp-btn mp-btn-run"    disabled={ selectedId == null }              onClick={() => handleRunMacro(selectedId)}>Run macro</button>
-            <button className="mp-btn mp-btn-record" disabled={ selectedId == null || recording } onClick={() => handleStartRecording(selectedId)}>Start recording</button>
-            <button className="mp-btn mp-btn-stop"   disabled={ !recording }                      onClick={handleStopRecording}>Stop recording</button>
-            <button className="mp-btn mp-btn-delete" disabled={ selectedId == null || recording } onClick={() => handleDeleteMacro(selectedId)}>Delete macro</button>
-          </div>
+            <div className="mp-actions-row">
+              {playing ? (
+                <button className="mp-btn mp-btn-stop" onClick={() => window.api.stopPlayback()}>Stop macro</button>
+              ) : (
+                <button className="mp-btn mp-btn-run" disabled={selectedId == null || recording} onClick={() => handleRunMacro(selectedId)}>Run macro</button>
+              )}
+
+              <button className="mp-btn mp-btn-record" disabled={selectedId == null || recording || playing} onClick={() => handleStartRecording(selectedId)}>Start recording</button>
+              <button className="mp-btn mp-btn-stop"   disabled={!recording} onClick={handleStopRecording}>Stop recording</button>
+              <button className="mp-btn mp-btn-delete" disabled={selectedId == null || recording || playing} onClick={() => handleDeleteMacro(selectedId)}>Delete macro</button>
+            </div>
         </div>
 
-        {selectedId != null && <MacroSettings key={selectedId} />}
+        {selected && (
+          <MacroSettings
+            key={selected.id}
+            settings={{
+              keybind: selected.keybind,
+              delayMs: selected.delayMs,
+              runs:    selected.runs
+            }}
+            onChange={(patch) => window.api.updateMacroSettings(selected.id, patch)}
+          />
+        )}
 
         <div className="mp-content">
           {selectedMacro == null ? (

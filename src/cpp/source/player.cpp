@@ -40,7 +40,31 @@ void Player::load(const std::string& macroPath)
 }
 
 
-void Player::play()
+bool Player::tryBegin()
+{
+    if (playing.exchange(true)) return false;
+    cancelRequested = false;
+    return true;
+}
+
+
+void Player::cancel() { cancelRequested = true; }
+
+
+bool Player::sleepCancellable(DWORD ms)
+{
+    while (ms > 0)
+    {
+        if (cancelRequested) return false;
+        DWORD slice = ms < 20 ? ms : 20;
+        Sleep(slice);
+        ms -= slice;
+    }
+    return !cancelRequested;
+}
+
+
+void Player::play(DWORD delayMs, int runs)
 {
     if (events.empty())
     {
@@ -51,23 +75,32 @@ void Player::play()
     std::cerr << "Playing " << events.size() << " events\n";
 
     // Wait before starting macro
-    Sleep(3000);
+    //Sleep(3000);
 
-    for (size_t i = 0; i < events.size(); ++i)
+    for (int run = 0; (runs == -1 || run < runs) && !cancelRequested; ++run)
     {
-        if (i > 0)
-        {
-            DWORD gap = events[i].timestamp - events[i - 1].timestamp;
-            if (gap > 0) Sleep(gap);
-        }
+        // delay before every run (10 ms minimum so a zero-delay infinite loop can't spin)
+        if (!sleepCancellable(delayMs < 10 ? 10 : delayMs)) 
+            break;
 
-        if (isMouseEvent(events[i].vkCode))
-            sendMouse(events[i]);
-        else
-            sendKey(events[i].vkCode, events[i].keyDown);
+        for (size_t i = 0; i < events.size() && !cancelRequested; ++i)
+        {
+            if (i > 0)
+            {
+                DWORD gap = events[i].timestamp - events[i - 1].timestamp;
+                if (gap > 0 && !sleepCancellable(gap)) 
+                    break;
+            }
+
+            if (isMouseEvent(events[i].vkCode)) 
+                sendMouse(events[i]);
+            else                                
+                sendKey(events[i].vkCode, events[i].keyDown);
+        }
     }
 
     releaseModifiers(); // always clean up after playback
+    playing = false;
     std::cerr << "Playback complete\n";
 }
 

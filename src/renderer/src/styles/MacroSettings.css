@@ -168,3 +168,14 @@
   color: var(--accent-danger);
   background: color-mix(in srgb, var(--accent-danger) 15%, transparent);
 }
+
+.ms-error {
+  font-size: 10px;
+  color: #e74c3c;
+  max-width: 190px;
+}
+
+.ms-error-general {
+  padding: 0 18px 12px;
+  max-width: none;
+}

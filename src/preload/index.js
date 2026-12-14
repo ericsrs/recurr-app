@@ -21,15 +21,31 @@ const api = {
     onPlaybackDone:     (callback) => ipcRenderer.on("playbackDone",     () => callback()),
     onError:            (callback) => ipcRenderer.on("error",      (_, msg) => callback(msg)),
 
+    stopPlayback: () => ipcRenderer.send('stopPlayback'),
+
+    onPlaybackStarted: (callback) => {
+        const handler = (_, payload) => callback(payload)
+        ipcRenderer.on('playbackStarted', handler)
+        return () => ipcRenderer.removeListener('playbackStarted', handler)
+    },
+    onPlaybackDone: (callback) => {
+        const handler = () => callback()
+        ipcRenderer.on('playbackDone', handler)
+        return () => ipcRenderer.removeListener('playbackDone', handler)
+    },
+
+
     // Edit Macro 
-    getMacroIndex:  ()           => ipcRenderer.invoke('getMacroIndex'),
-    getMacroEvents: (id)         => ipcRenderer.invoke('getMacroEvents', id),
-    deleteMacro:    (id)         => ipcRenderer.invoke('deleteMacro', id),
-    addMacro:       ()           => ipcRenderer.invoke('addMacro'),
-    startRecording: (id)         => ipcRenderer.send('startRecording', id),
-    stopRecording:  ()           => ipcRenderer.send('stopRecording'),
-    runMacro:       (id)         => ipcRenderer.send('runMacro', id),
-    renameMacro:    (id, name)   => ipcRenderer.invoke('renameMacro', id, name),
+    updateMacroSettings: (id, patch) => ipcRenderer.invoke('updateMacroSettings', id, patch),
+    getMacroIndex:  ()               => ipcRenderer.invoke('getMacroIndex'),
+    getMacroEvents: (id)             => ipcRenderer.invoke('getMacroEvents', id),
+    deleteMacro:    (id)             => ipcRenderer.invoke('deleteMacro', id),
+    addMacro:       ()               => ipcRenderer.invoke('addMacro'),
+    startRecording: (id)             => ipcRenderer.send('startRecording', id),
+    stopRecording:  ()               => ipcRenderer.send('stopRecording'),
+    runMacro:       (id)             => ipcRenderer.send('runMacro', id),
+    renameMacro:    (id, name)       => ipcRenderer.invoke('renameMacro', id, name),
+    
 
 }
 

@@ -17,11 +17,25 @@ const iconPath = join(__dirname, '../../resources/Recurr-icon.png');
 const preloadPath = join(__dirname, '../preload/index.js');
 /****************/
 
+/* CONSTANTS */
+const DEFAULTS = { keybind: '', delayMs: 3000, runs: 1 };
+const LIMITS   = { maxDelayMs: 3600000, maxRuns: 100000 };
+const RESERVED_KEYBINDS = [];   // force stop
 
-let hwProcess  = null;
-let buffer     = '';
-let mainWindow = null;
+const MODIFIERS  = new Set(['Ctrl', 'Alt', 'Shift', 'Super']);
+const NAMED_KEYS = new Set(['Space','Enter','Tab','Backspace','Delete','Insert',
+                            'Home','End','PageUp','PageDown','Up','Down','Left','Right']);
+
+/****************/
+
+
+let hwProcess   = null;
+let buffer      = '';
+let mainWindow  = null;
 let recordingId = null;
+let isPlaying   = false;
+let playingId   = null
+
 
 
 // log information
@@ -60,6 +74,7 @@ function startHardwareProcess()
     hwProcess.on('close', () => {
         console.log('Hardware process exited');
         hwProcess = null;
+        recordingId = null;
     });
 
     hwProcess.on('error', (error) => {
@@ -104,7 +119,7 @@ function handleResponse(msg)
     else if (msg.status === 'playback')
     {
         console.log('Playback complete');
-        mainWindow.webContents.send('playbackDone');
+        resetPlayback();
     }
     else if (msg.error)
     {
@@ -114,18 +129,16 @@ function handleResponse(msg)
 }
 
 
-
 /***********************************************
  * Macro Indexing
 ***********************************************/
-
 
 function readIndex()
 {
     if (!fs.existsSync(indexPath))
         return [];
 
-    return JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
+    return JSON.parse(fs.readFileSync(indexPath, 'utf-8')).map(withDefaults);
 }
 
 
@@ -140,15 +153,8 @@ function writeIndex(index)
 
 function getNextId()
 {
-    if (!fs.existsSync(indexPath)) 
-        return 1;
-
-    const index = JSON.parse(fs.readFileSync(indexPath, 'utf-8'))
-
-    if (index.length === 0) 
-        return 1;
-
-    return Math.max(...index.map(m => m.id)) + 1;
+    const index = readIndex();
+    return index.length === 0 ? 1 : Math.max(...index.map(macro => macro.id)) + 1;
 }
 
 
@@ -164,7 +170,7 @@ function saveMacro(events)
     fs.writeFileSync(join(macrosDir, `${id}.json`), JSON.stringify(events, null, 2));
 
     // update index (this also notifies the renderer)
-    writeIndex([...readIndex(), { id, name }]);
+    writeIndex([...readIndex(), withDefaults({ id, name })]);
 
     console.log(`Macro ${id} saved`);
     return {id, name}
@@ -186,6 +192,126 @@ function saveEvents(id, events)
     if (mainWindow && !mainWindow.isDestroyed())
         mainWindow.webContents.send('macroEventsUpdated', { id, events });
 }
+
+
+function resetPlayback()
+{
+    isPlaying = false;
+    playingId = null;
+    mainWindow?.webContents.send('playbackDone');
+}
+
+
+/***********************************************
+ * Keybinds
+***********************************************/
+
+function isValidKeybind(str)
+{
+    if (typeof str !== 'string' || !str) return false;
+
+    const parts = str.split('+');
+    const key   = parts.pop();
+    const mods  = parts;
+
+    if (new Set(mods).size !== mods.length)  return false;   // repeated modifier
+    if (!mods.every(m => MODIFIERS.has(m)))  return false;
+
+    const isFKey = /^F([1-9]|1\d|2[0-4])$/.test(key);
+    const isKey  = isFKey || /^[A-Z0-9]$/.test(key) || NAMED_KEYS.has(key);
+
+    if (!isKey) return false;
+    if (!isFKey && mods.length === 0) return false;   // plain keys would be hijacked system-wide
+    return true;
+}
+
+
+const sameKeybind = (a, b) => a.toLowerCase() === b.toLowerCase();
+const reject = (field, code, message) => ({ valid: false, field, code, message });
+
+
+// fills in missing fields and replaces invalid ones, so nothing downstream sees bad data
+function withDefaults(m)
+{
+    const keybind = isValidKeybind(m.keybind) ? m.keybind : DEFAULTS.keybind;
+
+    const delayMs = Number.isInteger(m.delayMs) && m.delayMs >= 0 && m.delayMs <= LIMITS.maxDelayMs
+        ? m.delayMs : DEFAULTS.delayMs;
+
+    let runs = Number.isInteger(m.runs) && (m.runs === -1 || (m.runs >= 1 && m.runs <= LIMITS.maxRuns))
+        ? m.runs : DEFAULTS.runs;
+
+    if (runs === -1 && !keybind) runs = DEFAULTS.runs;   // hand-edited file can't create an unstoppable macro
+
+    return { ...m, keybind, delayMs, runs };
+}
+
+
+function validateSettingsPatch(id, patch, index)
+{
+    const current = index.find(macro => macro.id === id);
+    if (!current)
+        return reject(null, 'MACRO_NOT_FOUND', 'Macro not found.');
+
+    const clean = {};
+
+    if ('delayMs' in patch)
+    {
+        const delayMs = patch.delayMs;
+        if (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > LIMITS.maxDelayMs)
+            return reject('delayMs', 'DELAY_OUT_OF_RANGE', 'Delay must be between 0 and 1 hour.');
+
+        clean.delayMs = delayMs;
+    }
+
+    if ('runs' in patch)
+    {
+        const runs       = patch.runs;
+        const isInfinite = runs === -1;
+        const isInRange  = runs >= 1 && runs <= LIMITS.maxRuns;
+
+        if (!Number.isInteger(runs) || !(isInfinite || isInRange))
+            return reject('runs', 'RUNS_OUT_OF_RANGE', `Runs must be Infinite or 1 to ${LIMITS.maxRuns}.`);
+
+        clean.runs = runs;
+    }
+
+    if ('keybind' in patch)
+    {
+        const keybind = patch.keybind;
+
+        if (recordingId !== null)
+            return reject('keybind', 'KEYBIND_LOCKED_RECORDING', 'Keybinds can’t be changed while recording.');
+
+        if (keybind !== '')
+        {
+            if (!isValidKeybind(keybind))
+                return reject('keybind', 'KEYBIND_INVALID', 'Use a modifier plus a key (for example Ctrl+Shift+K), or an F-key.');
+
+            if (RESERVED_KEYBINDS.some(reserved => sameKeybind(reserved, keybind)))
+                return reject('keybind', 'KEYBIND_RESERVED', 'That keybind is reserved.');
+
+            const takenByOther = index.some(macro =>
+                macro.id !== id && macro.keybind && sameKeybind(macro.keybind, keybind));
+
+            if (takenByOther)
+                return reject('keybind', 'KEYBIND_IN_USE', 'Another macro already uses that keybind.');
+        }
+
+        clean.keybind = keybind;
+    }
+
+    // relationship rule: infinite needs a stopping keybind, checked on the merged result
+    const merged = { ...current, ...clean };
+
+    if (merged.runs === -1 && !merged.keybind)
+        return reject('keybind' in patch ? 'keybind' : 'runs',
+                      'INFINITE_NEEDS_KEYBIND',
+                      'Infinite runs need a keybind to stop the macro.');
+
+    return { valid: true, clean };
+}
+
 
 
 /***********************************************
@@ -292,6 +418,8 @@ function shutdownHardwareProcess()
 ***********************************************/
 
 ipcMain.on('startRecording', (_, id) => {
+    if (isPlaying || recordingId !== null) return;
+
     console.log("ipcMain: startRecording, id:", id);
     recordingId = Number(id);
     sendCommand({ cmd: 'startRecording' });
@@ -305,23 +433,39 @@ ipcMain.on('stopRecording', () => {
 ipcMain.on('runMacro', (_, id) => {
     console.log("ipcMain: runMacro");
 
-    const macroPath = join(macrosDir, `${id}.json`);
+    id = Number(id);
 
-    console.log('playback path: ', macroPath);
-    sendCommand({ cmd: 'playback', file: macroPath });
+    if (isPlaying || recordingId !== null) return;   // one thing at a time
+    if (!hwProcess) return;                          // engine isn't running, so don't claim anything
+
+    const macro = readIndex().find(entry => entry.id === id);
+    if (!macro) return;
+
+    isPlaying = true;
+    playingId = id;
+    mainWindow?.webContents.send('playbackStarted', { id });
+
+    console.log('runMacro sending:', { delayMs: macro.delayMs, runs: macro.runs });
+    sendCommand({
+        cmd:     'playback',
+        file:    join(macrosDir, `${id}.json`),
+        delayMs: macro.delayMs,
+        runs:    macro.runs
+    });
+});
+
+
+ipcMain.on('stopPlayback', () => {
+    console.log("ipcMain: stopPlayback");
+
+    if (isPlaying) 
+        sendCommand({ cmd: 'stopPlayback' });
 });
 
 
 // load sidebar list
-ipcMain.handle('getMacroIndex', () => {
-    //console.log("Retrieving Macro Index");
+ipcMain.handle('getMacroIndex', () => readIndex())
 
-    const indexPath = join(macrosDir, 'index.json')
-    if (!fs.existsSync(indexPath)) 
-        return []
-
-    return JSON.parse(fs.readFileSync(indexPath, 'utf-8'))
-})
 
 // load events for a specific macro
 ipcMain.handle('getMacroEvents', (_, id) => {
@@ -344,16 +488,19 @@ ipcMain.handle('addMacro', () => {
 
 // delete a macro
 ipcMain.handle('deleteMacro', (_, id) => {
-    console.log("Deleting Macro ID: ", id);
-
     id = Number(id);
 
-    writeIndex(readIndex().filter(m => m.id !== id));
+    if (id === playingId || id === recordingId)
+        return { deleted: false, code: 'MACRO_BUSY', message: 'Stop the macro before deleting it.' };
+
+    console.log("Deleting Macro ID: ", id);
+
+    writeIndex(readIndex().filter(macro => macro.id !== id));
 
     const filePath = join(macrosDir, `${id}.json`);
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
 
-    return true;
+    return { deleted: true };
 })
 
 
@@ -368,3 +515,18 @@ ipcMain.handle('renameMacro', (_, id, name) => {
     writeIndex(readIndex().map(m => m.id === id ? { ...m, name } : m));
     return true;
 })
+
+
+ipcMain.handle('updateMacroSettings', (_, id, patch) => {
+    id = Number(id);
+    const index = readIndex();
+    const check = validateSettingsPatch(id, patch ?? {}, index);
+
+    if (!check.valid)
+        return { saved: false, field: check.field, code: check.code, message: check.message };
+
+    writeIndex(index.map(m => m.id === id ? { ...m, ...check.clean } : m));
+
+    const { keybind, delayMs, runs } = { ...index.find(m => m.id === id), ...check.clean };
+    return { saved: true, settings: { keybind, delayMs, runs } };
+});
