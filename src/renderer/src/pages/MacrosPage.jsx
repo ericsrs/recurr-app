@@ -2,19 +2,23 @@ import { useState, useEffect } from 'react'
 
 // Components
 import MacroItem from '../components/MacroItem.jsx'
+import MacroSettings from '../components/MacroSettings.jsx'
 
 // Styles
 import '../styles/MacrosPage.css'
 
 
-export default function MacrosPage({ startRecording, stopRecording, runMacro }) {
-  const [macros, setMacros]               = useState([])
-  const [selectedId, setSelectedId]       = useState(null)
-  const [selectedMacro, setSelectedMacro] = useState(null)
-  const [recording, setRecordingState]    = useState(false)
+export default function MacrosPage({ }) {
+  const [macros,        setMacros]         = useState([])
+  const [selectedId,    setSelectedId]     = useState(null)
+  const [selectedMacro, setSelectedMacro]  = useState(null)
+  const [recording,     setRecordingState] = useState(false)
+  const [searchQuery,   setSearchQuery]    = useState('')
+  const [playing,       setPlaying]        = useState(false)
 
   // Windows vk codes to readable word
   const vkMap = {
+    0:'Mouse Movement', 1:'Left click', 2:'Right click', 4:'Middle click', 
     8:'Backspace', 9:'Tab', 13:'Enter', 16:'Shift', 17:'Ctrl', 18:'Alt',
     20:'Caps lock', 27:'Esc', 32:'Space', 37:'←', 38:'↑', 39:'→', 40:'↓',
     48:'0',49:'1',50:'2',51:'3',52:'4',53:'5',54:'6',55:'7',56:'8',57:'9',
@@ -44,18 +48,27 @@ export default function MacrosPage({ startRecording, stopRecording, runMacro }) 
   }
 
 
-  const handleDeleteMacro = (id) => {
+  const handleDeleteMacro = async (id) => {
     if (id == null) return
 
     console.log("Deleting MacroID: ", id)
 
-    window.api.deleteMacro(id)
+    const result = await window.api.deleteMacro(id)
+
+      if (!result.deleted) {
+        console.log(result.message)
+        return
+      }
+
     setSelectedId(null)
     setSelectedMacro(null)
   }
 
 
   const handleSelectMacro = (id) => {
+    if (recording) return
+    if (id === selectedId) return
+
     setSelectedId(id)
     window.api.getMacroEvents(id).then(events => {
       setSelectedMacro({ id, events })
@@ -64,6 +77,7 @@ export default function MacrosPage({ startRecording, stopRecording, runMacro }) 
 
 
   const handleAddMacro = async () => {
+    setSearchQuery('')
     const macro = await window.api.addMacro()
     setSelectedId(macro.id)
     setSelectedMacro({ ...macro, events: [] })
@@ -95,6 +109,19 @@ export default function MacrosPage({ startRecording, stopRecording, runMacro }) 
     })
   }, [])
 
+  // 
+  useEffect(() => {
+    const offStarted = window.api.onPlaybackStarted(() => setPlaying(true))
+    const offDone    = window.api.onPlaybackDone(()    => setPlaying(false))
+    return () => { offStarted(); offDone() }
+  }, [])
+
+  // for searching & filtering
+  const visibleMacros = macros.filter(m =>
+    m.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
+  )
+
+  const selected = macros.find(macro => macro.id === selectedId)
 
   return (
     <div className="mp-page">
@@ -106,18 +133,41 @@ export default function MacrosPage({ startRecording, stopRecording, runMacro }) 
           <button className="mp-sidebar-add" onClick={handleAddMacro}>+</button>
         </div>
 
-      <div className="mp-macro-list">
-        {macros.map(macro => ( 
-          <MacroItem
-            key={macro.id}
-            macro={macro}
-            selected={macro.id === selectedId}
-            onClick={() => handleSelectMacro(macro.id) }
-            onDelete={(id) => handleDeleteMacro(macro.id) } 
-            onRename={(name) => handleRenameMacro(macro.id, name)}
+        {/* ── Search Bar ── */}
+        <div className="mp-search">
+          <input
+            className="mp-search-input"
+            type="text"
+            placeholder="Search macros…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setSearchQuery('')}
           />
-        ))}
-      </div>
+          {searchQuery && (
+            <button className="mp-search-clear" onClick={() => setSearchQuery('')} title="Clear search">✕</button>
+          )}
+        </div>
+
+        <div className="mp-macro-list">
+          {macros.length === 0 ? (
+            <div className="mp-list-empty">
+              <span className="mp-list-empty-text">Click + to add your first macro</span>
+              <span className="mp-list-empty-arrow">↑</span>
+            </div>
+          ) : visibleMacros.length === 0 ? (
+            <div className="mp-list-none">No macros match "{searchQuery}"</div>
+          ) : (
+            visibleMacros.map(macro => (
+              <MacroItem
+                key={macro.id}
+                macro={macro}
+                selected={macro.id === selectedId}
+                onClick={() => handleSelectMacro(macro.id)}
+                onRename={(name) => handleRenameMacro(macro.id, name)}
+              />
+            ))
+          )}
+        </div>
 
         <div className="mp-sidebar-footer">
           <span className="mp-status-dot" />
@@ -131,23 +181,50 @@ export default function MacrosPage({ startRecording, stopRecording, runMacro }) 
           <div className="mp-topbar-left">
           </div>
 
-          <div className="mp-actions-row">
-            <button className="mp-btn mp-btn-run"    disabled={ selectedId == null }              onClick={() => handleRunMacro(selectedId)}>Run macro</button>
-            <button className="mp-btn mp-btn-record" disabled={ selectedId == null || recording } onClick={() => handleStartRecording(selectedId)}>Start recording</button>
-            <button className="mp-btn mp-btn-stop"   disabled={ !recording }                      onClick={handleStopRecording}>Stop recording</button>
-            <button className="mp-btn mp-btn-delete" disabled={ selectedId == null || recording } onClick={() => handleDeleteMacro(selectedId)}>Delete macro</button>
-          </div>
+            <div className="mp-actions-row">
+              {playing ? (
+                <button className="mp-btn mp-btn-stop" onClick={() => window.api.stopPlayback()}>Stop macro</button>
+              ) : (
+                <button className="mp-btn mp-btn-run" disabled={selectedId == null || recording} onClick={() => handleRunMacro(selectedId)}>Run macro</button>
+              )}
+
+              <button className="mp-btn mp-btn-record" disabled={selectedId == null || recording || playing} onClick={() => handleStartRecording(selectedId)}>Start recording</button>
+              <button className="mp-btn mp-btn-stop"   disabled={!recording} onClick={handleStopRecording}>Stop recording</button>
+              <button className="mp-btn mp-btn-delete" disabled={selectedId == null || recording || playing} onClick={() => handleDeleteMacro(selectedId)}>Delete macro</button>
+            </div>
         </div>
 
+        {selected && (
+          <MacroSettings
+            key={selected.id}
+            settings={{
+              keybind: selected.keybind,
+              delayMs: selected.delayMs,
+              runs:    selected.runs
+            }}
+            onChange={(patch) => window.api.updateMacroSettings(selected.id, patch)}
+          />
+        )}
+
         <div className="mp-content">
-          {selectedMacro?.events?.map((event, i) => (
-            <div key={i} className={`mp-event-row ${event.keyDown ? 'mp-event-down' : 'mp-event-up'}`}>
-              <span className="mp-event-index">{i + 1}</span>
-              <span className="mp-event-key">{keyName(event.vkCode)}</span>
-              <span className="mp-event-type">{event.keyDown ? '↓ down' : '↑ up'}</span>
-              <span className="mp-event-time">{event.timestamp}ms</span>
+          {selectedMacro == null ? (
+            <div className="mp-empty">Select a macro, or click + to create one.</div>
+          ) : selectedMacro.events?.length === 0 ? (
+            <div className="mp-empty">
+              {recording
+                ? 'Recording... press keys, then click Stop recording.'
+                : 'No events yet. Click Start recording to record your macro!'}
             </div>
-          ))}
+          ) : (
+            selectedMacro.events.map((event, i) => (
+              <div key={i} className={`mp-event-row ${event.keyDown ? 'mp-event-down' : 'mp-event-up'}`}>
+                <span className="mp-event-index">{i + 1}</span>
+                <span className="mp-event-key">{keyName(event.vkCode)}</span>
+                <span className="mp-event-type">{event.keyDown ? '↓ down' : '↑ up'}</span>
+                <span className="mp-event-time">{event.timestamp}ms</span>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

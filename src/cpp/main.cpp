@@ -1,7 +1,8 @@
-#include <iostream>
-#include <thread>
-#include <string>
-#include <windows.h>
+#include <iostream>  /* cout   */
+#include <thread>    /* PostThreadMessage  */
+#include <string>    /* string */
+#include <windows.h> /* */
+#include <mutex>     /* mutex */
 
 #include "headers/json.hpp"   /* nhlomann */
 #include "headers/recorder.h" /* Recorder */
@@ -11,11 +12,17 @@
 #define WM_STOP_RECORDING  (WM_USER + 2)
 #define WM_EXIT            (WM_USER + 3)
 
+// build command
+// g++ -std=c++17 -D_WIN32_WINNT=0x0601 -O2 -Iheaders main.cpp source/player.cpp source/recorder.cpp -o macro_engine.exe -static -static-libgcc -static-libstdc++
+
 using json = nlohmann::json;
 
 
+std::mutex  outMutex;
+std::thread playThread;
 void respond(const json& msg)
 {
+    std::lock_guard<std::mutex> lock(outMutex);   // only one thread prints at a time
     std::cout << msg.dump() << "\n";
     std::cout.flush();
 }
@@ -46,13 +53,37 @@ void stdinLoop(DWORD mainThreadId)
             }
             else if (action == "playback")
             {
-                std::string file = cmd["file"];
-                Player::instance().load(file);
-                Player::instance().play();
-                respond({ {"status", "done"} });
+                // check if player is already playing a macro
+                if (!Player::instance().tryBegin())
+                {
+                    respond({ {"error", "already playing"} });
+                    continue;
+                }
+
+                if (playThread.joinable()) 
+                    playThread.join();   // the previous play thread has finished
+
+                DWORD delayMs = cmd.value("delayMs", 3000);
+                int   runs    = cmd.value("runs", 1);
+
+                Player::instance().load(cmd["file"]);
+
+                // run the new thread
+                playThread = std::thread([delayMs, runs] {
+                    Player::instance().play(delayMs, runs);
+                    respond({ {"status", "playback"} });
+                });
+            }
+            else if (action == "stopPlayback")
+            {
+                Player::instance().cancel();
             }
             else if (action == "exit")
             {
+                Player::instance().cancel();
+                if (playThread.joinable()) 
+                    playThread.join();
+
                 PostThreadMessage(mainThreadId, WM_EXIT, 0, 0);
                 break;
             }
@@ -70,6 +101,8 @@ void stdinLoop(DWORD mainThreadId)
 int main()
 {
     std::cerr << "macro_engine starting...\n";
+
+    SetProcessDPIAware();
 
     DWORD mainThreadId = GetCurrentThreadId(); // grab before spawning thread
 
