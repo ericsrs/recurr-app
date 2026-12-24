@@ -2,22 +2,20 @@ import '../styles/MacroItem.css'
 
 import { useState } from 'react'
 
-function MacroItem({ macro, selected, onClick, onRename }) {
-    const [favorite, setFavorite] = useState(false)
+function MacroItem({ macro, selected, onClick, onRename, onToggleFavorite  }) {
     const [editing, setEditing]   = useState(false)
     const [draft, setDraft]       = useState(macro.name)
-
-    const toggleFavorite = (e) => {
-        e.stopPropagation() // don't select the macro when clicking the star
-        setFavorite(f => !f)
-        console.log(macro.id, " saved to favorites")
-    }
-
 
     const startRename = (e) => {
         e.stopPropagation()
         setDraft(macro.name)
         setEditing(true)
+    }
+
+
+    const handleStar = (e) => {
+        e.stopPropagation() // don't select the row
+        onToggleFavorite()
     }
 
 
@@ -71,11 +69,11 @@ function MacroItem({ macro, selected, onClick, onRename }) {
             )}
 
             <button
-                className={`mp-macro-item-star ${favorite ? 'mp-macro-item-star-on' : ''}`}
-                onClick={toggleFavorite}
-                title={favorite ? 'Remove favorite' : 'Add to favorites'}
+                className={`mp-macro-item-star ${macro.favorite ? 'mp-macro-item-star-on' : ''}`}
+                onClick={handleStar}
+                title={macro.favorite ? 'Remove favorite' : 'Add to favorites'}
             >
-                {favorite ? '★' : '☆'}
+                {macro.favorite ? '★' : '☆'}
             </button>
         </div>
     )

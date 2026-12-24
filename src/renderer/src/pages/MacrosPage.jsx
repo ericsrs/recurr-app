@@ -95,6 +95,12 @@ export default function MacrosPage({ }) {
   }
 
 
+  const handleFavoriteMacro = (id) => {
+    console.log('[MacrosPage.jsx] handleFavoriteMacro:', id)
+    window.api.toggleFavorite(id)
+  }
+
+
   // load macros from index
   useEffect(() => {
     window.api.getMacroIndex().then(setMacros)    // initial load
@@ -164,6 +170,7 @@ export default function MacrosPage({ }) {
                 selected={macro.id === selectedId}
                 onClick={() => handleSelectMacro(macro.id)}
                 onRename={(name) => handleRenameMacro(macro.id, name)}
+                onToggleFavorite={() => handleFavoriteMacro(macro.id)}
               />
             ))
           )}
@@ -190,7 +197,15 @@ export default function MacrosPage({ }) {
 
               <button className="mp-btn mp-btn-record" disabled={selectedId == null || recording || playing} onClick={() => handleStartRecording(selectedId)}>Start recording</button>
               <button className="mp-btn mp-btn-stop"   disabled={!recording} onClick={handleStopRecording}>Stop recording</button>
-              <button className="mp-btn mp-btn-delete" disabled={selectedId == null || recording || playing} onClick={() => handleDeleteMacro(selectedId)}>Delete macro</button>
+
+              <button
+                className="mp-btn mp-btn-delete"
+                disabled={selectedId == null || recording || playing || selected?.favorite}
+                title={selected?.favorite ? 'Unfavorite this macro to delete it' : undefined}
+                onClick={() => handleDeleteMacro(selectedId)}
+              >
+                Delete macro
+              </button>
             </div>
         </div>
 

@@ -18,7 +18,7 @@ const preloadPath = join(__dirname, '../preload/index.js');
 /****************/
 
 /* CONSTANTS */
-const DEFAULTS = { keybind: '', delayMs: 3000, runs: 1 };
+const DEFAULTS = { keybind: '', delayMs: 3000, runs: 1, favorite: false };
 const LIMITS   = { maxDelayMs: 3600000, maxRuns: 100000 };
 const RESERVED_KEYBINDS = [];   // force stop
 
@@ -233,9 +233,10 @@ const reject = (field, code, message) => ({ valid: false, field, code, message }
 // fills in missing fields and replaces invalid ones, so nothing downstream sees bad data
 function withDefaults(m)
 {
-    const keybind = isValidKeybind(m.keybind) ? m.keybind : DEFAULTS.keybind;
+    const keybind  = isValidKeybind(m.keybind) ? m.keybind : DEFAULTS.keybind;
+    const favorite = m.favorite === true;
 
-    const delayMs = Number.isInteger(m.delayMs) && m.delayMs >= 0 && m.delayMs <= LIMITS.maxDelayMs
+    const delayMs  = Number.isInteger(m.delayMs) && m.delayMs >= 0 && m.delayMs <= LIMITS.maxDelayMs
         ? m.delayMs : DEFAULTS.delayMs;
 
     let runs = Number.isInteger(m.runs) && (m.runs === -1 || (m.runs >= 1 && m.runs <= LIMITS.maxRuns))
@@ -243,7 +244,7 @@ function withDefaults(m)
 
     if (runs === -1 && !keybind) runs = DEFAULTS.runs;   // hand-edited file can't create an unstoppable macro
 
-    return { ...m, keybind, delayMs, runs };
+    return { ...m, keybind, delayMs, runs, favorite  };
 }
 
 
@@ -489,6 +490,10 @@ ipcMain.handle('addMacro', () => {
 // delete a macro
 ipcMain.handle('deleteMacro', (_, id) => {
     id = Number(id);
+    const target = readIndex().find(macro => macro.id === id);
+
+    if (target?.favorite)
+        return { deleted: false, code: 'MACRO_FAVORITE', message: 'Remove the favorite before deleting this macro.' };
 
     if (id === playingId || id === recordingId)
         return { deleted: false, code: 'MACRO_BUSY', message: 'Stop the macro before deleting it.' };
@@ -529,4 +534,20 @@ ipcMain.handle('updateMacroSettings', (_, id, patch) => {
 
     const { keybind, delayMs, runs } = { ...index.find(m => m.id === id), ...check.clean };
     return { saved: true, settings: { keybind, delayMs, runs } };
+});
+
+
+ipcMain.handle('toggleFavorite', (_, id) => {
+    id = Number(id);
+
+    const index = readIndex();
+    const macro = index.find(entry => entry.id === id);
+
+    if (!macro)
+        return { saved: false, code: 'MACRO_NOT_FOUND', message: 'Macro not found.' };
+
+    const favorite = !macro.favorite;
+    writeIndex(index.map(entry => entry.id === id ? { ...entry, favorite } : entry));
+
+    return { saved: true, favorite };
 });

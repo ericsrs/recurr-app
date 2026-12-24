@@ -4,7 +4,6 @@ import { electronAPI } from '@electron-toolkit/preload'
 const api = {
 
     // Main -> Renderer
-    //onMacroSaved:       (callback) => ipcRenderer.on("macroSaved",       () => callback()),
     onMacrosUpdated: (callback) => { 
         const handler = (_, macros) => callback(macros)
         ipcRenderer.on('macrosUpdated', handler)
@@ -34,8 +33,7 @@ const api = {
         return () => ipcRenderer.removeListener('playbackDone', handler)
     },
 
-
-    // Edit Macro 
+    // Macro access
     updateMacroSettings: (id, patch) => ipcRenderer.invoke('updateMacroSettings', id, patch),
     getMacroIndex:  ()               => ipcRenderer.invoke('getMacroIndex'),
     getMacroEvents: (id)             => ipcRenderer.invoke('getMacroEvents', id),
@@ -45,6 +43,7 @@ const api = {
     stopRecording:  ()               => ipcRenderer.send('stopRecording'),
     runMacro:       (id)             => ipcRenderer.send('runMacro', id),
     renameMacro:    (id, name)       => ipcRenderer.invoke('renameMacro', id, name),
+    toggleFavorite: (id)             => ipcRenderer.invoke('toggleFavorite', id),
     
 
 }
