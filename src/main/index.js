@@ -1,8 +1,8 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
-import { join }                               from 'path'
-import { electronApp, optimizer, is }         from '@electron-toolkit/utils'
-import { spawn }                              from "child_process"
-import * as fs                                from 'fs'
+import { app, shell, BrowserWindow, ipcMain, globalShortcut } from 'electron'
+import { join }                                               from 'path'
+import { electronApp, optimizer, is }                         from '@electron-toolkit/utils'
+import { spawn }                                              from "child_process"
+import * as fs                                                from 'fs'
 
 /*  FILE PATHS  */
 const userDataPath = app.getPath('userData');
@@ -248,6 +248,29 @@ function withDefaults(m)
 }
 
 
+function registerHotkeys(index)
+{
+    globalShortcut.unregisterAll(); // start clean every time
+
+    if (recordingId !== null) return;
+
+    for (const macro of index)
+    {
+        if (!macro.keybind) continue;
+
+        const registered = globalShortcut.register(macro.keybind, () => {
+            if (isPlaying && playingId === macro.id) 
+                stopPlayback();   // same key again = stop
+            else if (!isPlaying)
+                startPlayback(macro.id);
+        });
+
+        if (!registered)
+            log(`Could not register ${macro.keybind} for macro ${macro.id}`);
+    }
+}
+
+
 function validateSettingsPatch(id, patch, index)
 {
     const current = index.find(macro => macro.id === id);
@@ -364,17 +387,13 @@ app.whenReady().then(() => {
   console.log("User data path:", app.getPath('userData'));
 
   // Default open or close DevTools by F12 in development
-  app.on('browser-window-created', (_, window) => {
-    optimizer.watchWindowShortcuts(window)
-  })
+  app.on('browser-window-created', (_, window) => { optimizer.watchWindowShortcuts(window) })
 
   startHardwareProcess();
 
   createWindow()
 
-  app.on('activate', function () {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
+  app.on('activate', function () { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })
 
 
@@ -388,10 +407,8 @@ app.on('window-all-closed', () => {
 
 
 // Clean up the process when the app quits
-app.on('before-quit', () => {
-    shutdownHardwareProcess()
-})
-
+app.on('before-quit', () => { shutdownHardwareProcess() })
+app.on('will-quit', () => globalShortcut.unregisterAll())
 
 function shutdownHardwareProcess()
 {
@@ -431,37 +448,9 @@ ipcMain.on('stopRecording', () => {
     sendCommand({ cmd: 'stopRecording' });
 });
 
-ipcMain.on('runMacro', (_, id) => {
-    console.log("ipcMain: runMacro");
 
-    id = Number(id);
-
-    if (isPlaying || recordingId !== null) return;   // one thing at a time
-    if (!hwProcess) return;                          // engine isn't running, so don't claim anything
-
-    const macro = readIndex().find(entry => entry.id === id);
-    if (!macro) return;
-
-    isPlaying = true;
-    playingId = id;
-    mainWindow?.webContents.send('playbackStarted', { id });
-
-    console.log('runMacro sending:', { delayMs: macro.delayMs, runs: macro.runs });
-    sendCommand({
-        cmd:     'playback',
-        file:    join(macrosDir, `${id}.json`),
-        delayMs: macro.delayMs,
-        runs:    macro.runs
-    });
-});
-
-
-ipcMain.on('stopPlayback', () => {
-    console.log("ipcMain: stopPlayback");
-
-    if (isPlaying) 
-        sendCommand({ cmd: 'stopPlayback' });
-});
+ipcMain.on('runMacro',      (_, id) => startPlayback(Number(id)));
+ipcMain.on('stopPlayback',  ()      => stopPlayback());
 
 
 // load sidebar list
@@ -551,3 +540,36 @@ ipcMain.handle('toggleFavorite', (_, id) => {
 
     return { saved: true, favorite };
 });
+
+
+
+/***********************************************
+ * Helper Functions
+***********************************************/
+
+
+function startPlayback(id)
+{
+    if (isPlaying || recordingId !== null) return;   // one thing at a time
+    if (!hwProcess) return;
+
+    const macro = readIndex().find(entry => entry.id === id);
+    if (!macro) return;
+
+    isPlaying = true;
+    playingId = id;
+    mainWindow?.webContents.send('playbackStarted', { id });
+
+    sendCommand({
+        cmd:     'playback',
+        file:    join(macrosDir, `${id}.json`),
+        delayMs: macro.delayMs,
+        runs:    macro.runs
+    });
+}
+
+
+function stopPlayback()
+{
+    if (isPlaying) sendCommand({ cmd: 'stopPlayback' });
+}
